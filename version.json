@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "3.4.1",
-  "apkUrl": "https://github.com/Smartloe/xuefa-workbook/releases/download/v3.4.1/xuefa-workbook-v3.4.1.apk",
-  "sha256": "d941815fa0f111f3a57ac2a78e92b42b3fca8954d920dd4818849d9dacbc8418",
-  "notes": "修复模拟考试进入后题目区空白：考试页不再嵌套在外层滚动容器中，避免题目区被压成 0 高。保留考试栏、20 题状态格、圆形倒计时、判断题 Y/N、下一题/交卷和更新检查。"
+  "versionCode": 21,
+  "versionName": "3.4.2",
+  "apkUrl": "https://github.com/Smartloe/xuefa-workbook/releases/download/v3.4.2/xuefa-workbook-v3.4.2.apk",
+  "sha256": "c432de9d692df00b4c9f705af7914c01a673ac61997366d48bdec6bfa06e4c83",
+  "notes": "模拟考试题号改为 2 行 × 10 列，减少占用题目展示空间；设置拆为底部独立 Tab，放在「我的」后面。"
 }

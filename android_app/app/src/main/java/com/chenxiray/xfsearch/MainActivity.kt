@@ -77,6 +77,7 @@ import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -577,6 +578,12 @@ private fun XFApp(
                         icon = { Icon(Icons.Outlined.Person, null) },
                         label = { Text("我的") },
                     )
+                    NavigationBarItem(
+                        selected = screen == 3,
+                        onClick = { screen = 3 },
+                        icon = { Icon(Icons.Outlined.Settings, null) },
+                        label = { Text("设置") },
+                    )
                 }
             },
         ) { padding ->
@@ -657,12 +664,23 @@ private fun XFApp(
                     onBackToSearch = { screen = 0 },
                     modifier = Modifier.padding(padding),
                 )
-            } else {
+            } else if (screen == 2) {
                 MineScreen(
                     store = store,
                     bank = bank,
                     dataVersion = dataVersion,
                     onDataChanged = { dataVersion++ },
+                    onSearch = { q, opts ->
+                        question = q
+                        options = (opts + List(4) { "" }).take(4)
+                        mode = 1
+                        screen = 0
+                        runSearch(q, opts, false)
+                    },
+                    modifier = Modifier.padding(padding),
+                )
+            } else {
+                SettingsScreen(
                     fontScale = fontScale,
                     onFontScale = { store.setFontScale(it); fontScale = it },
                     onImport = {
@@ -677,13 +695,6 @@ private fun XFApp(
                         store.setAutoUpdateCheck(it)
                     },
                     onCheckUpdate = { checkForUpdates(false) },
-                    onSearch = { q, opts ->
-                        question = q
-                        options = (opts + List(4) { "" }).take(4)
-                        mode = 1
-                        screen = 0
-                        runSearch(q, opts, false)
-                    },
                     modifier = Modifier.padding(padding),
                 )
             }
@@ -1615,17 +1626,93 @@ private fun QuestionDetailPage(q: Question, onSearch: (String, List<String>) -> 
 }
 
 @Composable
-private fun MineScreen(
-    store: Store,
-    bank: List<Question>,
-    dataVersion: Int,
-    onDataChanged: () -> Unit,
+private fun SettingsScreen(
     fontScale: Float,
     onFontScale: (Float) -> Unit,
     onImport: () -> Unit,
     autoUpdateCheck: Boolean,
     onAutoUpdateCheck: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Column {
+                Text("设置", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "字号、题库更新与版本检查",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+            }
+        }
+        item { SectionHeader("显示") }
+        item {
+            Column {
+                Text("字号", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.9f, 1.0f, 1.15f, 1.3f).forEach { scale ->
+                        FilterChip(
+                            selected = kotlin.math.abs(fontScale - scale) < 0.01f,
+                            onClick = { onFontScale(scale) },
+                            label = { Text("${(scale * 100).toInt()}%", style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+        }
+        item { SectionHeader("题库") }
+        item {
+            Column {
+                OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+                    Text("导入题库更新包（.zip / .db）")
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "更新包需包含 search.db 或 search.db.gz；可带 images/ 目录",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item { SectionHeader("更新") }
+        item {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("启动时检查更新", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "仅访问 GitHub 检查版本，不收集个人信息",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = autoUpdateCheck, onCheckedChange = onAutoUpdateCheck)
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
+                    Text("检查更新")
+                }
+            }
+        }
+        item { Muted("学法减分练习册 v3.4.2 · 9183 题 · 题库与 OCR 离线") }
+    }
+}
+
+@Composable
+private fun MineScreen(
+    store: Store,
+    bank: List<Question>,
+    dataVersion: Int,
+    onDataChanged: () -> Unit,
     onSearch: (String, List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1685,49 +1772,6 @@ private fun MineScreen(
             item { MineEntry("搜索历史", history.size) { page = MinePage.HISTORY } }
             item { MineEntry("收藏", favorites.size) { page = MinePage.FAVORITES } }
             item { MineEntry("错题本", wrong.size) { page = MinePage.WRONG } }
-            item { SectionHeader("设置") }
-            item {
-                Column {
-                    Text("字号", style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0.9f, 1.0f, 1.15f, 1.3f).forEach { scale ->
-                            FilterChip(
-                                selected = kotlin.math.abs(fontScale - scale) < 0.01f,
-                                onClick = { onFontScale(scale) },
-                                label = { Text("${(scale * 100).toInt()}%", style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
-                        Text("导入题库更新包（.zip / .db）")
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "更新包需包含 search.db 或 search.db.gz；可带 images/ 目录",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("启动时检查更新", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "仅访问 GitHub 检查版本，不收集个人信息",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = autoUpdateCheck, onCheckedChange = onAutoUpdateCheck)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
-                        Text("检查更新")
-                    }
-                }
-            }
-            item { Muted("学法减分练习册 v3.4.1 · 9183 题 · 完全离线") }
         } else {
             val title = when (page) {
                 MinePage.HISTORY -> "搜索历史"
@@ -1821,7 +1865,8 @@ private fun ExamContent(
     val q = session[practice.index.coerceIn(0, session.lastIndex)]
     var help by remember { mutableStateOf(false) }
     val total = session.size
-    val rows = (total + 4) / 5
+    val columns = 10
+    val rows = (total + columns - 1) / columns
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Surface(color = MaterialTheme.colorScheme.surface) {
@@ -1856,9 +1901,12 @@ private fun ExamContent(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             for (r in 0 until rows) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (c in 0 until 5) {
-                        val i = r * 5 + c
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    for (c in 0 until columns) {
+                        val i = r * columns + c
                         if (i < total) {
                             val status = practice.examStatus.getOrNull(i) ?: 0
                             val bg = when (status) {
@@ -1873,11 +1921,11 @@ private fun ExamContent(
                             }
                             val shape = RoundedCornerShape(4.dp)
                             Box(
-                                Modifier.size(42.dp)
+                                Modifier.weight(1f).aspectRatio(1f)
                                     .clip(shape)
                                     .background(bg)
                                     .then(
-                                        if (i == practice.index) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                                        if (i == practice.index) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
                                         else Modifier
                                     )
                                     .clickable { onJump(i) },
@@ -1885,15 +1933,17 @@ private fun ExamContent(
                             ) {
                                 Text(
                                     "${i + 1}",
-                                    style = MaterialTheme.typography.labelMedium.copy(
+                                    style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold,
                                     ),
                                     color = fg,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         } else {
-                            Spacer(Modifier.size(42.dp))
+                            Spacer(Modifier.weight(1f).aspectRatio(1f))
                         }
                     }
                 }
