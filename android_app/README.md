@@ -71,6 +71,13 @@ android_app/app/build/outputs/apk/release/app-release.apk
 
 如果换机器构建，需要安装 Android SDK Platform 37.2（`platforms;android-37.2`）与 Build-Tools 36+。
 
+## 更新检查
+
+- 自动：启动时请求仓库根目录 `version.json`，发现更高 `versionCode` 时弹窗
+- 手动：「我的」→「检查更新」
+- 下载后校验 SHA-256 与 APK 签名，再调起系统安装器
+- 发布新版本时必须同步更新 `version.json` 的版本号、APK 地址与 SHA-256
+
 ## 安装
 
 正常手机可直接点 APK 安装；MIUI 通过 ADB 安装可能提示 `INSTALL_FAILED_USER_RESTRICTED`，用 root：
