@@ -394,13 +394,16 @@ private fun XFApp(
             }
     }
 
-    fun processUri(uri: Uri) {
+    fun processUri(uri: Uri, autoOcr: Boolean = false) {
         ui = ui.copy(loading = true, status = "正在读取图片…")
         scope.launch {
             val bitmap = withContext(Dispatchers.IO) { decodeBitmap(context, uri, 1600) }
             if (bitmap == null) {
                 ui = ui.copy(loading = false, status = "图片读取失败")
                 showError("无法读取图片")
+            } else if (autoOcr) {
+                // 相机拍完直接识别，省掉一次裁剪确认点击
+                runOcr(bitmap)
             } else {
                 cropBitmap = bitmap
             }
@@ -435,7 +438,7 @@ private fun XFApp(
         val uri = pendingCameraUri
         pendingCameraUri = null
         if (ok && uri != null) {
-            processUri(uri)
+            processUri(uri, autoOcr = true)
         } else if (uri != null) {
             runCatching { context.contentResolver.delete(uri, null, null) }
         }
@@ -1703,7 +1706,7 @@ private fun SettingsScreen(
                 }
             }
         }
-        item { Muted("学法减分练习册 v3.4.2 · 9183 题 · 题库与 OCR 离线") }
+        item { Muted("学法减分练习册 v3.4.3 · 9183 题 · 题库与 OCR 离线") }
     }
 }
 

@@ -1,7 +1,7 @@
 {
-  "versionCode": 21,
-  "versionName": "3.4.2",
-  "apkUrl": "https://github.com/Smartloe/xuefa-workbook/releases/download/v3.4.2/xuefa-workbook-v3.4.2.apk",
-  "sha256": "c432de9d692df00b4c9f705af7914c01a673ac61997366d48bdec6bfa06e4c83",
-  "notes": "模拟考试题号改为 2 行 × 10 列，减少占用题目展示空间；设置拆为底部独立 Tab，放在「我的」后面。"
+  "versionCode": 22,
+  "versionName": "3.4.3",
+  "apkUrl": "https://github.com/Smartloe/xuefa-workbook/releases/download/v3.4.3/xuefa-workbook-v3.4.3.apk",
+  "sha256": "a2aff3898b6455efe082410621ee95cbce03750bcda290a4571b6ace455cdbc1",
+  "notes": "拍照后直接自动识别，不再需要二次点击裁剪/识别；相册选图仍保留裁剪。"
 }
