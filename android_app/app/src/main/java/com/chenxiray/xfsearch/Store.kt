@@ -117,6 +117,10 @@ class Store(context: Context) {
 
     fun fontScale(): Float = prefs.getFloat("font_scale", 1.0f)
 
+    fun autoUpdateCheck(): Boolean = prefs.getBoolean("auto_update", true)
+
+    fun setAutoUpdateCheck(value: Boolean) = prefs.edit().putBoolean("auto_update", value).apply()
+
     fun setFontScale(value: Float) = prefs.edit().putFloat("font_scale", value).apply()
 
     private fun ids(key: String): List<Int> {

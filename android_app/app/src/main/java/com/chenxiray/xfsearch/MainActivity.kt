@@ -8,6 +8,13 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
+import org.json.JSONObject
+import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -65,6 +72,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -86,6 +94,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -170,6 +179,8 @@ private data class PracticeState(
     val elapsed: Int = 0,
     val paused: Boolean = false,
     val started: Boolean = false,
+    val examAnswers: List<String> = emptyList(),
+    val examStatus: List<Int> = emptyList(),
 )
 
 private data class UiState(
@@ -214,6 +225,11 @@ private fun XFApp(
     var dataVersion by remember { mutableIntStateOf(0) }
     var fontScale by remember { mutableFloatStateOf(store.fontScale()) }
     var practice by remember { mutableStateOf(PracticeState()) }
+    var autoUpdateCheck by remember { mutableStateOf(store.autoUpdateCheck()) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateDialog by remember { mutableStateOf(false) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf("") }
     val activity = context as? ComponentActivity
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
@@ -234,6 +250,80 @@ private fun XFApp(
 
     fun showError(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
+    }
+
+    fun checkForUpdates(silent: Boolean) {
+        scope.launch {
+            if (!silent) ui = ui.copy(status = "正在检查更新…")
+            val info = withContext(Dispatchers.IO) { fetchUpdateInfo() }
+            val current = try {
+                context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
+            } catch (_: Exception) {
+                0
+            }
+            if (info == null) {
+                if (!silent) {
+                    ui = ui.copy(status = "检查更新失败")
+                    showError("检查更新失败，请检查网络")
+                }
+                return@launch
+            }
+            if (info.versionCode > current) {
+                updateInfo = info
+                updateDialog = true
+                ui = ui.copy(status = "发现新版本 ${info.versionName}")
+            } else if (!silent) {
+                ui = ui.copy(status = "已是最新版本")
+                showError("已是最新版本")
+            }
+        }
+    }
+
+    fun downloadAndInstall(info: UpdateInfo) {
+        updateDownloading = true
+        updateProgress = "准备下载…"
+        scope.launch {
+            val file = downloadApk(context, info) { msg ->
+                withContext(Dispatchers.Main) { updateProgress = msg }
+            }
+            if (file == null) {
+                updateDownloading = false
+                updateProgress = "下载失败"
+                showError("下载失败，请检查网络")
+                return@launch
+            }
+            val ok = withContext(Dispatchers.IO) { verifyUpdateApk(context, file, info) }
+            if (!ok) {
+                file.delete()
+                updateDownloading = false
+                updateProgress = "安装包校验失败"
+                showError("安装包校验失败，已取消")
+                return@launch
+            }
+            updateDownloading = false
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                updateDialog = false
+                showError("请允许安装未知应用后重试")
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return@launch
+            }
+            updateDialog = false
+            val uri = FileProvider.getUriForFile(
+                context,
+                context.packageName + ".fileprovider",
+                file,
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
     }
 
     fun runSearch(stem: String, opts: List<String>, fromImage: Boolean) {
@@ -390,6 +480,7 @@ private fun XFApp(
         bankLoading = false
         ui = ui.copy(status = if (list.isEmpty()) "题库加载失败" else "题库已加载 · ${list.size} 题")
         onBankReady()
+        if (store.autoUpdateCheck()) checkForUpdates(true)
     }
 
     LaunchedEffect(practice.started, practice.finished, practice.paused, practice.mode, practice.answered) {
@@ -404,15 +495,36 @@ private fun XFApp(
                         p.copy(remaining = p.remaining - 1, elapsed = p.elapsed + 1)
                     } else {
                         val q = bank.firstOrNull { it.id == p.questionIds.getOrNull(p.index) }
-                        val qid = q?.id
-                        val missed = qid != null && !p.answered
-                        if (missed) {
-                            store.addWrong(qid!!)
+                        val correctLetters = (q?.answer ?: "").uppercase(Locale.ROOT)
+                            .filter { it in 'A'..'F' }.map { it.toString() }.toSet()
+                        val answer = p.selected.sorted().joinToString("")
+                        val status = when {
+                            q == null || p.selected.isEmpty() -> 0
+                            p.selected == correctLetters -> 1
+                            else -> 2
+                        }
+                        val answers = p.examAnswers.toMutableList()
+                        val statuses = p.examStatus.toMutableList()
+                        if (p.index in answers.indices) answers[p.index] = answer
+                        if (p.index in statuses.indices) statuses[p.index] = status
+                        var correct = p.correct
+                        var wrong = p.wrongIds
+                        if (status == 1) correct += 1
+                        if (status == 2 && q != null) {
+                            if (q.id !in wrong) wrong = wrong + q.id
+                            store.addWrong(q.id)
                             dataVersion++
                         }
-                        val wrong = if (missed) p.wrongIds + qid!! else p.wrongIds
                         if (p.index + 1 >= p.questionIds.size) {
-                            p.copy(finished = true, remaining = 0, elapsed = p.elapsed + 1, wrongIds = wrong)
+                            p.copy(
+                                finished = true,
+                                remaining = 0,
+                                elapsed = p.elapsed + 1,
+                                correct = correct,
+                                wrongIds = wrong,
+                                examAnswers = answers,
+                                examStatus = statuses,
+                            )
                         } else {
                             p.copy(
                                 index = p.index + 1,
@@ -420,7 +532,10 @@ private fun XFApp(
                                 answered = false,
                                 remaining = 60,
                                 elapsed = p.elapsed + 1,
+                                correct = correct,
                                 wrongIds = wrong,
+                                examAnswers = answers,
+                                examStatus = statuses,
                             )
                         }
                     }
@@ -556,6 +671,12 @@ private fun XFApp(
                             "application/x-sqlite3", "*/*"
                         ))
                     },
+                    autoUpdateCheck = autoUpdateCheck,
+                    onAutoUpdateCheck = {
+                        autoUpdateCheck = it
+                        store.setAutoUpdateCheck(it)
+                    },
+                    onCheckUpdate = { checkForUpdates(false) },
                     onSearch = { q, opts ->
                         question = q
                         options = (opts + List(4) { "" }).take(4)
@@ -586,6 +707,36 @@ private fun XFApp(
                 bank = bank,
                 repoIndex = repoIndex,
                 onClose = { batchUris = emptyList() },
+            )
+        }
+        val info = updateInfo
+        if (updateDialog && info != null) {
+            AlertDialog(
+                onDismissRequest = { if (!updateDownloading) updateDialog = false },
+                title = { Text("发现新版本 ${info.versionName}") },
+                text = {
+                    Column {
+                        Text(info.notes.ifBlank { "有新版本可用。" })
+                        if (updateDownloading) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                updateProgress,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !updateDownloading, onClick = { downloadAndInstall(info) }) {
+                        Text(if (updateDownloading) "下载中…" else "立即更新")
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !updateDownloading, onClick = { updateDialog = false }) { Text("稍后") }
+                },
             )
         }
     }
@@ -1150,6 +1301,128 @@ private fun Muted(text: String) {
     )
 }
 
+private const val UPDATE_VERSION_URL =
+    "https://raw.githubusercontent.com/Smartloe/xuefa-workbook/main/version.json"
+private const val UPDATE_VERSION_URL_MIRROR =
+    "https://cdn.jsdelivr.net/gh/Smartloe/xuefa-workbook@main/version.json"
+
+private data class UpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val sha256: String,
+    val notes: String,
+)
+
+private fun fetchUpdateInfo(): UpdateInfo? {
+    for (url in listOf(UPDATE_VERSION_URL, UPDATE_VERSION_URL_MIRROR)) {
+        try {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "xf-workbook")
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            try {
+                if (conn.responseCode in 200..299) {
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    val o = JSONObject(text)
+                    val code = o.optInt("versionCode", 0)
+                    val name = o.optString("versionName", "")
+                    val apk = o.optString("apkUrl", "")
+                    if (code > 0 && apk.isNotBlank()) {
+                        return UpdateInfo(
+                            code, name, apk,
+                            o.optString("sha256", ""),
+                            o.optString("notes", ""),
+                        )
+                    }
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: Exception) {
+        }
+    }
+    return null
+}
+
+private fun sha256File(file: File): String {
+    return try {
+        val md = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    } catch (_: Exception) {
+        ""
+    }
+}
+
+private fun verifyUpdateApk(context: Context, file: File, info: UpdateInfo): Boolean {
+    if (info.sha256.isNotBlank() && !sha256File(file).equals(info.sha256, true)) return false
+    val pm = context.packageManager
+    val archive = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNATURES) ?: return false
+    if (archive.packageName != context.packageName) return false
+    val current = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+    val currentSig = current.signatures?.firstOrNull()?.toByteArray() ?: return false
+    val newSig = archive.signatures?.firstOrNull()?.toByteArray() ?: return false
+    return currentSig.contentEquals(newSig)
+}
+
+private suspend fun downloadApk(
+    context: Context,
+    info: UpdateInfo,
+    onProgress: suspend (String) -> Unit,
+): File? = withContext(Dispatchers.IO) {
+    try {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val file = File(dir, "update-${info.versionCode}.apk")
+        if (file.exists()) file.delete()
+        val conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "xf-workbook")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@withContext null
+            val total = conn.contentLengthLong
+            var read = 0L
+            var lastPct = -2
+            conn.inputStream.use { input ->
+                file.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        read += n
+                        val pct = if (total > 0) (read * 100 / total).toInt() else -1
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            onProgress(if (pct >= 0) "下载中 $pct%" else "下载中…")
+                        }
+                    }
+                }
+            }
+            file
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
 private enum class MinePage { OVERVIEW, HISTORY, FAVORITES, WRONG, DETAIL }
 
 @Composable
@@ -1349,6 +1622,9 @@ private fun MineScreen(
     fontScale: Float,
     onFontScale: (Float) -> Unit,
     onImport: () -> Unit,
+    autoUpdateCheck: Boolean,
+    onAutoUpdateCheck: (Boolean) -> Unit,
+    onCheckUpdate: () -> Unit,
     onSearch: (String, List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1432,9 +1708,25 @@ private fun MineScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("启动时检查更新", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "仅访问 GitHub 检查版本，不收集个人信息",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = autoUpdateCheck, onCheckedChange = onAutoUpdateCheck)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
+                        Text("检查更新")
+                    }
                 }
             }
-            item { Muted("学法减分练习册 v3.2 · 9183 题 · 完全离线") }
+            item { Muted("学法减分练习册 v3.4 · 9183 题 · 完全离线") }
         } else {
             val title = when (page) {
                 MinePage.HISTORY -> "搜索历史"
@@ -1516,6 +1808,207 @@ private fun MineScreen(
 }
 
 @Composable
+private fun ExamContent(
+    practice: PracticeState,
+    session: List<Question>,
+    onPracticeChange: (PracticeState) -> Unit,
+    onJump: (Int) -> Unit,
+    onNext: () -> Unit,
+    onBack: () -> Unit,
+) {
+    if (session.isEmpty()) return
+    val q = session[practice.index.coerceIn(0, session.lastIndex)]
+    var help by remember { mutableStateOf(false) }
+    val total = session.size
+    val rows = (total + 4) / 5
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onBack) {
+                        Icon(Icons.Outlined.ArrowBack, contentDescription = "返回", tint = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(2.dp))
+                        Text("返回", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text(
+                        "学法减分考试",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { help = true }) {
+                        Icon(Icons.Outlined.HelpOutline, contentDescription = "考试说明", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            }
+        }
+
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            for (r in 0 until rows) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (c in 0 until 5) {
+                        val i = r * 5 + c
+                        if (i < total) {
+                            val status = practice.examStatus.getOrNull(i) ?: 0
+                            val bg = when (status) {
+                                1 -> MaterialTheme.colorScheme.primary
+                                2 -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            }
+                            val fg = when (status) {
+                                1 -> MaterialTheme.colorScheme.onPrimary
+                                2 -> MaterialTheme.colorScheme.onError
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val shape = RoundedCornerShape(4.dp)
+                            Box(
+                                Modifier.size(42.dp)
+                                    .clip(shape)
+                                    .background(bg)
+                                    .then(
+                                        if (i == practice.index) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                                        else Modifier
+                                    )
+                                    .clickable { onJump(i) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "${i + 1}",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = fg,
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.size(42.dp))
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            val track = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            val progress = MaterialTheme.colorScheme.primary
+            Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 5.dp.toPx()
+                    drawArc(track, -90f, 360f, false, style = Stroke(stroke))
+                    drawArc(
+                        progress,
+                        -90f,
+                        360f * (practice.remaining / 60f).coerceIn(0f, 1f),
+                        false,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("剩余", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "${practice.remaining}S",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "（${typeName(q.type)}）",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "${practice.index + 1}、${TextUtil.stripPh(q.stem).ifBlank { "（见配图）" }}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (q.images.isNotEmpty()) {
+                    q.images.forEach { name ->
+                        AssetImage(name, Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+            }
+
+            val options = q.options.orEmpty()
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                options.forEachIndexed { i, option ->
+                    val internal = ('A' + i).toString()
+                    val display = if (q.type == "判断") {
+                        if (i == 0) "Y" else "N"
+                    } else {
+                        internal
+                    }
+                    val picked = practice.selected.contains(internal)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = !practice.answered) {
+                                val next = if (q.type == "多选") {
+                                    if (picked) practice.selected - internal else practice.selected + internal
+                                } else {
+                                    setOf(internal)
+                                }
+                                onPracticeChange(practice.copy(selected = next))
+                            }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(22.dp).border(
+                                1.dp,
+                                if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                CircleShape,
+                            ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (picked) {
+                                Box(Modifier.size(12.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "$display：${TextUtil.stripPh(option).ifBlank { "（见图）" }}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = onNext,
+            modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp),
+            shape = RoundedCornerShape(8.dp),
+        ) {
+            Text(if (practice.index + 1 >= session.size) "交卷" else "下一题")
+        }
+    }
+
+    if (help) {
+        AlertDialog(
+            onDismissRequest = { help = false },
+            title = { Text("考试说明") },
+            text = { Text("共 20 题，每题 60 秒；答对 18 题及以上通过；未作答不计对。点击题号可以跳转查看。") },
+            confirmButton = { TextButton(onClick = { help = false }) { Text("知道了") } },
+        )
+    }
+}
+
+@Composable
 private fun PracticeScreen(
     bank: List<Question>,
     practice: PracticeState,
@@ -1537,6 +2030,7 @@ private fun PracticeScreen(
             1 -> pool.shuffled()
             else -> pool.shuffled().take(20)
         }.map { it.id }
+        val exam = practice.mode == 2
         onPracticeChange(
             PracticeState(
                 bankId = practice.bankId,
@@ -1544,6 +2038,8 @@ private fun PracticeScreen(
                 questionIds = ids,
                 remaining = 60,
                 started = true,
+                examAnswers = if (exam) List(ids.size) { "" } else emptyList(),
+                examStatus = if (exam) List(ids.size) { 0 } else emptyList(),
             )
         )
     }
@@ -1552,6 +2048,83 @@ private fun PracticeScreen(
         exitConfirm = false
         onPracticeChange(PracticeState())
         onBackToSearch()
+    }
+
+    fun examJump(index: Int) {
+        val answer = practice.examAnswers.getOrNull(index) ?: ""
+        val answered = (practice.examStatus.getOrNull(index) ?: 0) != 0
+        onPracticeChange(
+            practice.copy(
+                index = index,
+                selected = if (answer.isBlank()) emptySet() else answer.map { it.toString() }.toSet(),
+                answered = answered,
+                remaining = 60,
+            )
+        )
+    }
+
+    fun examNext() {
+        if (session.isEmpty()) return
+        val q = session[practice.index.coerceIn(0, session.lastIndex)]
+        if (practice.answered) {
+            if (practice.index + 1 >= session.size) {
+                onPracticeChange(practice.copy(finished = true))
+            } else {
+                onPracticeChange(
+                    practice.copy(
+                        index = practice.index + 1,
+                        selected = emptySet(),
+                        answered = false,
+                        remaining = 60,
+                    )
+                )
+            }
+            return
+        }
+        val correctLetters = (q.answer ?: "").uppercase(Locale.ROOT)
+            .filter { it in 'A'..'F' }.map { it.toString() }.toSet()
+        val answer = practice.selected.sorted().joinToString("")
+        val status = when {
+            practice.selected.isEmpty() -> 0
+            practice.selected == correctLetters -> 1
+            else -> 2
+        }
+        val answers = practice.examAnswers.toMutableList()
+        val statuses = practice.examStatus.toMutableList()
+        if (practice.index in answers.indices) answers[practice.index] = answer
+        if (practice.index in statuses.indices) statuses[practice.index] = status
+        var correct = practice.correct
+        var wrong = practice.wrongIds
+        if (status == 1) correct += 1
+        if (status == 2) {
+            if (q.id !in wrong) wrong = wrong + q.id
+            store.addWrong(q.id)
+            onDataChanged()
+        }
+        if (practice.index + 1 >= session.size) {
+            onPracticeChange(
+                practice.copy(
+                    finished = true,
+                    correct = correct,
+                    wrongIds = wrong,
+                    examAnswers = answers,
+                    examStatus = statuses,
+                )
+            )
+        } else {
+            onPracticeChange(
+                practice.copy(
+                    index = practice.index + 1,
+                    selected = emptySet(),
+                    answered = false,
+                    remaining = 60,
+                    correct = correct,
+                    wrongIds = wrong,
+                    examAnswers = answers,
+                    examStatus = statuses,
+                )
+            )
+        }
     }
 
     Column(
@@ -1642,6 +2215,14 @@ private fun PracticeScreen(
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
+            val unanswered = if (isExam) practice.examStatus.count { it == 0 } else 0
+            if (unanswered > 0) {
+                Text(
+                    "未作答 $unanswered 题（不计对）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
             Text(
                 "用时 ${formatTime(practice.elapsed)}",
                 style = MaterialTheme.typography.labelMedium,
@@ -1651,6 +2232,18 @@ private fun PracticeScreen(
                 Button(onClick = { start() }, modifier = Modifier.weight(1f)) { Text("再来一组") }
                 OutlinedButton(onClick = { exit() }, modifier = Modifier.weight(1f)) { Text("回到搜题") }
             }
+        } else if (practice.mode == 2) {
+            ExamContent(
+                practice = practice,
+                session = session,
+                onPracticeChange = onPracticeChange,
+                onJump = ::examJump,
+                onNext = ::examNext,
+                onBack = {
+                    onPracticeChange(practice.copy(paused = true))
+                    exitConfirm = true
+                },
+            )
         } else {
             val q = session[practice.index.coerceIn(0, session.lastIndex)]
             val modeName = when (practice.mode) {

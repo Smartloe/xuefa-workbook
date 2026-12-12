@@ -1,4 +1,4 @@
-# 学法减分练习册 · Android 离线版 v3.2
+# 学法减分练习册 · Android 离线版 v3.4
 
 原生 Android 应用：**Kotlin + Jetpack Compose + Material 3**，本地 OCR + 本地题库，不联网。
 
@@ -33,6 +33,7 @@
 - 配图点击后全屏查看，支持双指缩放（1–5x）和拖动
 - 模拟考试答题后计时暂停，进入下一题重置 60 秒，修复跳题
 - 模拟考试结果页显示“考试通过/未通过”：20 题答对 18 题及以上通过
+- 模拟考试页按设计改为：顶部考试栏、20 题状态格（绿/红/灰）、圆形倒计时、判断题 Y/N、底部下一题/交卷
 - 批量选图 / 多题识别
 - 离线题库 / 配图更新包导入（.db / .db.gz / .zip）
 - 桌面快捷方式“拍照搜题” + 2×1 桌面小部件
@@ -51,7 +52,7 @@
 | APK | 约 37MB（arm64-v8a，R8） |
 | compileSdk | 37.2（`compileSdk 37` + `compileSdkMinor 2`） |
 | minSdk | 29 |
-| 权限 | **无 INTERNET 权限**，完全离线 |
+| 权限 | INTERNET（仅检查更新/下载 APK）、REQUEST_INSTALL_PACKAGES（安装更新）；题库与 OCR 离线 |
 | 体积优化 | WebP 440px、仅 arm64、SQLite gzip、R8 |
 
 ## 构建
@@ -75,7 +76,7 @@ android_app/app/build/outputs/apk/release/app-release.apk
 正常手机可直接点 APK 安装；MIUI 通过 ADB 安装可能提示 `INSTALL_FAILED_USER_RESTRICTED`，用 root：
 
 ```bash
-adb push 学法减分练习册-v3.2.apk /data/local/tmp/xf.apk
+adb push 学法减分练习册-v3.4.apk /data/local/tmp/xf.apk
 adb shell su -c 'pm install -r /data/local/tmp/xf.apk'
 ```
 
