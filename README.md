@@ -61,7 +61,7 @@ SHA-256: 733fb2d959f2be87ffa3262901deb7bfc3edb585ac488575bd00d2d55ec442c5
 ## 致谢 / 第三方资源
 
 - 题库哈希索引、规范化逻辑和 OCR 脚本参考了 [InTheManXG/xuefa-jianfen-tiku](https://github.com/InTheManXG/xuefa-jianfen-tiku)（代码/文档 MIT，公开索引元数据 CC0）。
-- 题目、解析和配图来自 Android 应用「学法减分搜题」及题吧、驾驶员之家、有驾等上游站点，版权归原权利人所有。
+- 题目、解析和配图来自第三方题库来源，版权归原权利人所有。
 - 完整许可与版权声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 版权说明
