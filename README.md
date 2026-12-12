@@ -64,6 +64,11 @@ SHA-256: 733fb2d959f2be87ffa3262901deb7bfc3edb585ac488575bd00d2d55ec442c5
 - 题目、解析和配图来自第三方题库来源，版权归原权利人所有。
 - 完整许可与版权声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
+## 许可
+
+- 应用源码采用 MIT License，见 [LICENSE](LICENSE)。
+- 题库、解析和配图的版权归原权利人所有，**不在 MIT 授权范围内**。
+
 ## 版权说明
 
 - 本应用为个人学习/练习用途，不用于 12123 正式考试或其他作弊行为。
