@@ -1727,7 +1727,7 @@ private fun MineScreen(
                     }
                 }
             }
-            item { Muted("学法减分练习册 v3.4 · 9183 题 · 完全离线") }
+            item { Muted("学法减分练习册 v3.4.1 · 9183 题 · 完全离线") }
         } else {
             val title = when (page) {
                 MinePage.HISTORY -> "搜索历史"
@@ -2128,10 +2128,18 @@ private fun PracticeScreen(
         }
     }
 
+    val examActive = practice.started && !practice.finished && practice.mode == 2 && session.isNotEmpty()
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxSize()
+            .then(
+                if (examActive) Modifier
+                else Modifier.verticalScroll(rememberScrollState())
+            )
+            .padding(
+                horizontal = if (examActive) 0.dp else 20.dp,
+                vertical = if (examActive) 0.dp else 10.dp,
+            ),
+        verticalArrangement = if (examActive) Arrangement.Top else Arrangement.spacedBy(12.dp),
     ) {
         if (!practice.started || session.isEmpty()) {
             Text("练习", style = MaterialTheme.typography.titleLarge)

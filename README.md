@@ -1,11 +1,11 @@
-# 学法减分练习册 v3.4
+# 学法减分练习册 v3.4.1
 
 离线刷题 / 错题复习 / 模拟考试。题库与 OCR 不需要联网，也不需要登录；仅检查更新时联网。
 
 ## 基本信息
 
 - 应用名：学法减分练习册
-- 版本：3.4（versionCode 19）
+- 版本：3.4.1（versionCode 20）
 - 包名：`com.chenxiray.xfsearch`
 - 支持：Android 10+（API 29+），arm64-v8a
 - 大小：约 37MB
@@ -30,8 +30,8 @@
 
 ## 下载
 
-- GitHub Release 资产：`xuefa-workbook-v3.4.apk`（约 37MB）
-- 本地发布包：`学法减分练习册-v3.4.apk`
+- GitHub Release 资产：`xuefa-workbook-v3.4.1.apk`（约 37MB）
+- 本地发布包：`学法减分练习册-v3.4.1.apk`
 
 ## 安装
 
@@ -44,14 +44,14 @@
 MIUI 通过 ADB 安装若提示 `INSTALL_FAILED_USER_RESTRICTED`，可用 root：
 
 ```bash
-adb push 学法减分练习册-v3.4.apk /data/local/tmp/xf.apk
+adb push 学法减分练习册-v3.4.1.apk /data/local/tmp/xf.apk
 adb shell su -c 'pm install -r /data/local/tmp/xf.apk'
 ```
 
 ## 校验
 
 ```text
-SHA-256: e7bf888a1074d487393d0cf44f3317ca7199b81e558c7d9699244ed37894fc30
+SHA-256: d941815fa0f111f3a57ac2a78e92b42b3fca8954d920dd4818849d9dacbc8418
 ```
 
 ## 已知限制
@@ -89,6 +89,10 @@ SHA-256: e7bf888a1074d487393d0cf44f3317ca7199b81e558c7d9699244ed37894fc30
 - 请勿将本应用用于商业分发或二次售卖。
 
 ## 更新日志
+
+### v3.4.1
+- 修复模拟考试进入后题目区空白：考试页不再嵌套在外层滚动容器中
+- 保留考试栏、20 题状态格、圆形倒计时、判断题 Y/N、下一题/交卷
 
 ### v3.4
 - 修正 versionCode：上一版安装包实际仍是 18/3.3，导致重复更新提示

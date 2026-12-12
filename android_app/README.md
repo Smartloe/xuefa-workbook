@@ -1,6 +1,6 @@
-# 学法减分练习册 · Android 离线版 v3.4
+# 学法减分练习册 · Android 离线版 v3.4.1
 
-原生 Android 应用：**Kotlin + Jetpack Compose + Material 3**，本地 OCR + 本地题库，不联网。
+原生 Android 应用：**Kotlin + Jetpack Compose + Material 3**，本地 OCR + 本地题库；仅检查更新时联网。
 
 ## 功能
 
@@ -83,7 +83,7 @@ android_app/app/build/outputs/apk/release/app-release.apk
 正常手机可直接点 APK 安装；MIUI 通过 ADB 安装可能提示 `INSTALL_FAILED_USER_RESTRICTED`，用 root：
 
 ```bash
-adb push 学法减分练习册-v3.4.apk /data/local/tmp/xf.apk
+adb push 学法减分练习册-v3.4.1.apk /data/local/tmp/xf.apk
 adb shell su -c 'pm install -r /data/local/tmp/xf.apk'
 ```
 
