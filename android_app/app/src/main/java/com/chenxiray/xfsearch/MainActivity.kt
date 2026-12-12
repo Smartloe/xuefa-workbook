@@ -1372,6 +1372,7 @@ private fun verifyUpdateApk(context: Context, file: File, info: UpdateInfo): Boo
     val archive = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNATURES) ?: return false
     if (archive.packageName != context.packageName) return false
     val current = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+    if (archive.longVersionCode <= current.longVersionCode) return false
     val currentSig = current.signatures?.firstOrNull()?.toByteArray() ?: return false
     val newSig = archive.signatures?.firstOrNull()?.toByteArray() ?: return false
     return currentSig.contentEquals(newSig)

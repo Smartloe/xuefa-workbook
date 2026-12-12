@@ -51,7 +51,7 @@ adb shell su -c 'pm install -r /data/local/tmp/xf.apk'
 ## 校验
 
 ```text
-SHA-256: 21208a7d8b65fa4b230dbb0b53ad1f3f65f3ad956f630b2cea8c070af18c40be
+SHA-256: e7bf888a1074d487393d0cf44f3317ca7199b81e558c7d9699244ed37894fc30
 ```
 
 ## 已知限制
@@ -91,6 +91,8 @@ SHA-256: 21208a7d8b65fa4b230dbb0b53ad1f3f65f3ad956f630b2cea8c070af18c40be
 ## 更新日志
 
 ### v3.4
+- 修正 versionCode：上一版安装包实际仍是 18/3.3，导致重复更新提示
+- 更新校验增加“不能安装不高于当前 versionCode 的包”
 - 模拟考试页按设计重做：顶部考试栏、20 题状态格（绿/红/灰）、圆形倒计时、判断题 Y/N、下一题/交卷
 - 题号可点击跳转；已答题只读，未答题可作答
 - 新增启动时检查更新、手动检查更新、下载并调起安装
