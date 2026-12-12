@@ -1,6 +1,6 @@
 # 学法减分练习册 v3.4
 
-离线刷题 / 错题复习 / 模拟考试。安装后不需要联网，也不需要登录。
+离线刷题 / 错题复习 / 模拟考试。题库与 OCR 不需要联网，也不需要登录；仅检查更新时联网。
 
 ## 基本信息
 
@@ -70,6 +70,16 @@ SHA-256: 21208a7d8b65fa4b230dbb0b53ad1f3f65f3ad956f630b2cea8c070af18c40be
 
 - 应用源码采用 MIT License，见 [LICENSE](LICENSE)。
 - 题库、解析和配图的版权归原权利人所有，**不在 MIT 授权范围内**。
+
+## 发布新版本（维护者）
+
+1. 修改 `android_app/app/build.gradle` 的 `versionCode` 和 `versionName`
+2. 构建 release APK（需要本地 `keystore.properties`）
+3. 把 APK 上传到 GitHub Releases，资产名用 `xuefa-workbook-vX.Y.apk`
+4. 更新仓库根目录 `version.json`：`versionCode`、`versionName`、`apkUrl`、`sha256`、`notes`
+5. 已安装 v3.4+ 的客户端会在启动时提示更新，或在「我的」手动检查
+
+> `version.json` 是更新检查的唯一开关；只发 Release 不改它，客户端不会提示。
 
 ## 版权说明
 
