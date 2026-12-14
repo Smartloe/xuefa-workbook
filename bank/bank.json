@@ -1,0 +1,9 @@
+{
+  "bankVersion": 1797232745,
+  "count": 9184,
+  "dbUrl": "https://raw.githubusercontent.com/Smartloe/xuefa-workbook/main/bank/search.db.gz?v=1797232745",
+  "mirrorUrl": "https://cdn.jsdelivr.net/gh/Smartloe/xuefa-workbook@main/bank/search.db.gz?v=1797232745",
+  "sha256": "4b3da6307710ddcd368935d5091ff8c238ffe44e4b3f52ce4dad92a9ae59d4a8",
+  "notes": "题库更新",
+  "builtAt": "2026-12-14T07:19:05Z"
+}

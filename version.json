@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "3.4.3",
-  "apkUrl": "https://github.com/Smartloe/xuefa-workbook/releases/download/v3.4.3/xuefa-workbook-v3.4.3.apk",
-  "sha256": "a2aff3898b6455efe082410621ee95cbce03750bcda290a4571b6ace455cdbc1",
-  "notes": "拍照后直接自动识别，不再需要二次点击裁剪/识别；相册选图仍保留裁剪。"
+  "versionCode": 23,
+  "versionName": "3.4.4",
+  "apkUrl": "https://github.com/Smartloe/xuefa-workbook/releases/download/v3.4.4/xuefa-workbook-v3.4.4.apk",
+  "sha256": "12825b450ede1c7d7544620bbf6ade2a9c0a136eb1d20739cf25c2e3f776abd3",
+  "notes": "新增题库在线更新：以后补题无需更新 App；补充交通法规多选题，题库 9184 题。"
 }

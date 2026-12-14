@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 仅调试包允许明文 HTTP，用于本地题库更新验收；release 不合并此配置。 -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

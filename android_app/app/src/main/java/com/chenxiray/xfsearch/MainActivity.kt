@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.provider.Settings
 import org.json.JSONObject
@@ -231,6 +232,16 @@ private fun XFApp(
     var updateDialog by remember { mutableStateOf(false) }
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableStateOf("") }
+    var bankChecking by remember { mutableStateOf(false) }
+    var bankStatus by remember { mutableStateOf("") }
+    var bankSource by remember { mutableStateOf(Db.bankSource(context)) }
+    val appVersionName = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
     val activity = context as? ComponentActivity
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
@@ -327,6 +338,146 @@ private fun XFApp(
         }
     }
 
+    suspend fun reloadBank(): Boolean {
+        val list = withContext(Dispatchers.IO) { Db.load(context) }
+        if (list.isEmpty()) return false
+        withContext(Dispatchers.Default) { Searcher.prepare(list) }
+        bank = list
+        dataVersion++
+        bankSource = Db.bankSource(context)
+        return true
+    }
+
+    fun checkBankUpdate(silent: Boolean) {
+        if (bankChecking) return
+        bankChecking = true
+        scope.launch {
+            var gzFile: File? = null
+            var dbFile: File? = null
+            try {
+                val source = Db.bankSource(context)
+                if (source == "imported") {
+                    bankStatus = "当前题库：自定义导入 · 未检查官方更新"
+                    if (!silent) showError("当前为自定义题库，未检查官方更新")
+                    return@launch
+                }
+                val debuggable =
+                    (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                if (!silent) bankStatus = "正在检查题库更新…"
+                val urls = if (debuggable) {
+                    val test = context.getSharedPreferences("xf", Context.MODE_PRIVATE)
+                        .getString("bank_test_base_url", "").orEmpty()
+                    if (test.isNotBlank()) listOf(test) else bankJsonUrls()
+                } else {
+                    bankJsonUrls()
+                }
+                val info = withContext(Dispatchers.IO) {
+                    BankUpdater.fetchBankInfo(*urls.toTypedArray())
+                }
+                if (info == null) {
+                    if (!silent) {
+                        bankStatus = "检查题库更新失败"
+                        showError("检查题库更新失败，请检查网络")
+                    }
+                    return@launch
+                }
+                if (!debuggable && (!BankUpdater.isHttpsUrl(info.dbUrl)
+                            || (info.mirrorUrl.isNotBlank()
+                                && !BankUpdater.isHttpsUrl(info.mirrorUrl)))) {
+                    throw Exception("题库地址不是 HTTPS")
+                }
+                val installed = Db.installedBankVersion(context)
+                val assetVersion = Db.assetBankVersion(context)
+                if (!BankUpdater.isNewer(info, installed, assetVersion, source)) {
+                    bankStatus = "题库已是最新 · " +
+                        bankStatusText(bank.size, source, installed)
+                    if (!silent) showError("题库已是最新")
+                    return@launch
+                }
+                val dir = File(context.cacheDir, "bank_update")
+                val gz = withContext(Dispatchers.IO) {
+                    dir.mkdirs()
+                    val dst = File(dir, "search.db.gz")
+                    val candidates = listOf(info.dbUrl, info.mirrorUrl)
+                        .filter { it.isNotBlank() }
+                    var last: Exception? = null
+                    for (u in candidates) {
+                        try {
+                            return@withContext BankUpdater.download(
+                                u, dst, 30L * 1024 * 1024)
+                        } catch (e: Exception) {
+                            last = e
+                        }
+                    }
+                    throw last ?: Exception("没有可用的题库下载地址")
+                }
+                gzFile = gz
+                val db = withContext(Dispatchers.IO) {
+                    BankUpdater.prepareDatabase(gz, info.sha256, info.count,
+                        object : BankUpdater.DbVerifier {
+                            override fun verify(db: File, expectedCount: Int): Boolean =
+                                Db.validateDatabase(db, expectedCount)
+                        })
+                }
+                dbFile = db
+                val ok = withContext(Dispatchers.IO) {
+                    Db.installRemoteDatabase(context, db, info.version, info.sha256)
+                }
+                if (!ok) {
+                    throw Exception(
+                        if (Db.bankSource(context) == "imported")
+                            "当前为自定义题库，已取消更新"
+                        else "题库写入失败"
+                    )
+                }
+                if (!practice.started) {
+                    if (reloadBank()) {
+                        bankStatus = "题库已更新 · " +
+                            bankStatusText(bank.size, "remote", info.version)
+                        if (!silent) showError("题库已更新")
+                    } else {
+                        bankStatus = "题库已更新，但加载失败，请重启应用"
+                        if (!silent) showError(bankStatus)
+                    }
+                } else {
+                    bankStatus = "题库已更新，下次启动生效"
+                    if (!silent) showError(bankStatus)
+                }
+            } catch (e: Exception) {
+                if (!silent) {
+                    bankStatus = "题库更新失败"
+                    showError("题库更新失败：${e.message ?: "网络或校验错误"}")
+                }
+            } finally {
+                runCatching { dbFile?.delete() }
+                runCatching { gzFile?.delete() }
+                bankChecking = false
+            }
+        }
+    }
+
+    fun restoreAssetBank() {
+        if (bankChecking) return
+        bankChecking = true
+        scope.launch {
+            try {
+                val ok = withContext(Dispatchers.IO) { Db.restoreAsset(context) }
+                if (ok && reloadBank()) {
+                    bankStatus = "已恢复内置题库 · " +
+                        bankStatusText(bank.size, "asset", Db.installedBankVersion(context))
+                    showError("已恢复内置题库")
+                } else if (ok) {
+                    bankStatus = "已恢复内置题库，但加载失败，请重启应用"
+                    showError(bankStatus)
+                } else {
+                    showError("恢复内置题库失败")
+                }
+            } finally {
+                bankChecking = false
+            }
+        }
+    }
+
     fun runSearch(stem: String, opts: List<String>, fromImage: Boolean) {
         if (bank.isEmpty()) {
             ui = ui.copy(status = "题库加载中，请稍候")
@@ -411,6 +562,10 @@ private fun XFApp(
     }
 
     fun importPack(uri: Uri) {
+        if (bankChecking) {
+            showError("题库检查中，请稍后再导入")
+            return
+        }
         scope.launch {
             ui = ui.copy(loading = true, status = "正在导入题库…")
             val ok = withContext(Dispatchers.IO) { ImportPack.import(context, uri) }
@@ -421,6 +576,9 @@ private fun XFApp(
                 }
                 bank = list
                 dataVersion++
+                bankSource = Db.bankSource(context)
+                bankStatus = bankStatusText(
+                    list.size, bankSource, Db.installedBankVersion(context))
                 ui = ui.copy(loading = false, status = "题库已更新 · ${list.size} 题")
                 showError("题库导入成功")
             } else {
@@ -482,9 +640,18 @@ private fun XFApp(
         }
         repoIndex = withContext(Dispatchers.IO) { RepoIndex.open(context) }
         bankLoading = false
+        bankSource = Db.bankSource(context)
+        bankStatus = bankStatusText(
+            list.size, bankSource, Db.installedBankVersion(context))
         ui = ui.copy(status = if (list.isEmpty()) "题库加载失败" else "题库已加载 · ${list.size} 题")
         onBankReady()
-        if (store.autoUpdateCheck()) checkForUpdates(true)
+        if (store.autoUpdateCheck()) {
+            checkForUpdates(true)
+            if (!bankAutoChecked) {
+                bankAutoChecked = true
+                checkBankUpdate(true)
+            }
+        }
     }
 
     LaunchedEffect(practice.started, practice.finished, practice.paused, practice.mode, practice.answered) {
@@ -698,6 +865,13 @@ private fun XFApp(
                         store.setAutoUpdateCheck(it)
                     },
                     onCheckUpdate = { checkForUpdates(false) },
+                    bankStatus = bankStatus,
+                    bankSource = bankSource,
+                    bankChecking = bankChecking,
+                    bankCount = bank.size,
+                    appVersionName = appVersionName,
+                    onCheckBank = { checkBankUpdate(false) },
+                    onRestoreAsset = { restoreAssetBank() },
                     modifier = Modifier.padding(padding),
                 )
             }
@@ -1320,6 +1494,34 @@ private const val UPDATE_VERSION_URL =
 private const val UPDATE_VERSION_URL_MIRROR =
     "https://cdn.jsdelivr.net/gh/Smartloe/xuefa-workbook@main/version.json"
 
+private const val BANK_JSON_URL =
+    "https://raw.githubusercontent.com/Smartloe/xuefa-workbook/main/bank/bank.json"
+private const val BANK_JSON_MIRROR =
+    "https://cdn.jsdelivr.net/gh/Smartloe/xuefa-workbook@main/bank/bank.json"
+
+private fun bankJsonUrls(): List<String> {
+    val t = System.currentTimeMillis()
+    return listOf("$BANK_JSON_URL?v=$t", "$BANK_JSON_MIRROR?v=$t")
+}
+
+private fun bankSourceLabel(source: String): String = when (source) {
+    "remote" -> "在线更新"
+    "imported" -> "自定义导入"
+    else -> "内置"
+}
+
+private var bankAutoChecked = false
+
+private fun bankStatusText(count: Int, source: String, version: Long): String {
+    val date = if (version > 0) {
+        SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date(version * 1000))
+    } else {
+        ""
+    }
+    val base = "$count 题 · ${bankSourceLabel(source)}"
+    return if (date.isNotEmpty()) "$base · $date" else base
+}
+
 private data class UpdateInfo(
     val versionCode: Int,
     val versionName: String,
@@ -1636,6 +1838,13 @@ private fun SettingsScreen(
     autoUpdateCheck: Boolean,
     onAutoUpdateCheck: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
+    bankStatus: String,
+    bankSource: String,
+    bankChecking: Boolean,
+    bankCount: Int,
+    appVersionName: String,
+    onCheckBank: () -> Unit,
+    onRestoreAsset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -1675,12 +1884,42 @@ private fun SettingsScreen(
         item { SectionHeader("题库") }
         item {
             Column {
-                OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onCheckBank,
+                    enabled = !bankChecking,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (bankChecking) "正在检查题库更新…" else "检查题库更新（在线 · 约 1MB）")
+                }
+                if (bankStatus.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        bankStatus,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (bankSource == "imported") {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onRestoreAsset,
+                        enabled = !bankChecking,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("恢复内置题库")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onImport,
+                    enabled = !bankChecking,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text("导入题库更新包（.zip / .db）")
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "更新包需包含 search.db 或 search.db.gz；可带 images/ 目录",
+                    "离线包需包含 search.db 或 search.db.gz；可带 images/ 目录",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1706,7 +1945,7 @@ private fun SettingsScreen(
                 }
             }
         }
-        item { Muted("学法减分练习册 v3.4.3 · 9183 题 · 题库与 OCR 离线") }
+        item { Muted("学法减分练习册 v$appVersionName · $bankCount 题 · 题库与 OCR 离线") }
     }
 }
 
